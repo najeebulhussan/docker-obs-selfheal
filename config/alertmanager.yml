@@ -1,0 +1,25 @@
+route:
+  receiver: observe-only
+  group_by: [job, instance, alertname]
+  group_wait: 2s
+  group_interval: 5s
+  repeat_interval: 1m
+  routes:
+    - receiver: lab-repairs
+      matchers:
+        - 'scope="lab"'
+        - 'job="demo"'
+        - 'instance="demo:8080"'
+        - 'alertname=~"DemoUnhealthy|DemoArchivePressure|DemoKeyExpiring"'
+receivers:
+  - name: observe-only
+  - name: lab-repairs
+    webhook_configs:
+      - url: http://listener:8081/alerts
+        send_resolved: true
+        max_alerts: 32
+        http_config:
+          follow_redirects: false
+          authorization:
+            type: Bearer
+            credentials_file: /run/webhook/key

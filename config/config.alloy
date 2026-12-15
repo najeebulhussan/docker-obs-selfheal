@@ -1,0 +1,17 @@
+loki.source.file "events" {
+  targets = [
+    {__path__ = "/logs/demo/events.log", job = "demo"},
+    {__path__ = "/logs/listener/events.log", job = "listener"},
+  ]
+  file_match {
+    enabled     = true
+    sync_period = "2s"
+  }
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

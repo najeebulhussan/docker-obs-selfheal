@@ -1,0 +1,167 @@
+name: docker-obs-selfheal
+
+x-service: &service
+  restart: unless-stopped
+  networks: [backend]
+  security_opt: [no-new-privileges:true]
+  logging:
+    driver: local
+    options:
+      max-size: "5m"
+      max-file: "3"
+
+x-python: &python
+  <<: *service
+  build: .
+  read_only: true
+  cap_drop: [ALL]
+  pids_limit: 64
+  depends_on:
+    bootstrap:
+      condition: service_completed_successfully
+
+services:
+  bootstrap:
+    build: .
+    command: ["python", "-m", "selfheal.bootstrap"]
+    user: "0:0"
+    network_mode: none
+    restart: "no"
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, FOWNER, DAC_OVERRIDE]
+    volumes:
+      - webhook-key:/init/webhook
+      - control-key:/init/control
+      - grafana-key:/init/grafana
+      - listener-state:/init/state
+      - demo-state:/init/demo
+      - listener-logs:/init/listener-logs
+      - demo-logs:/init/demo-logs
+      - loki-data:/init/loki
+      - alloy-data:/init/alloy
+
+  demo:
+    <<: *python
+    user: "10003:10003"
+    command: ["python", "-m", "selfheal.demo"]
+    volumes:
+      - control-key:/run/control:ro
+      - demo-state:/data
+      - demo-logs:/logs
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8080/healthz', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 2
+
+  listener:
+    <<: *python
+    user: "10002:10002"
+    environment:
+      HEAL_MODE: ${HEAL_MODE:-active}
+    volumes:
+      - webhook-key:/run/webhook:ro
+      - control-key:/run/control:ro
+      - listener-state:/state
+      - listener-logs:/logs
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8081/healthz', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  prometheus:
+    <<: *service
+    image: prom/prometheus:v3.13.7
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=1GB
+    volumes:
+      - ./config/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./config/rules.yml:/etc/prometheus/rules.yml:ro
+      - prometheus-data:/prometheus
+
+  alertmanager:
+    <<: *service
+    image: prom/alertmanager:v0.35.1
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --cluster.listen-address=
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+    volumes:
+      - ./config/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - webhook-key:/run/webhook:ro
+      - alertmanager-data:/alertmanager
+
+  loki:
+    <<: *service
+    image: grafana/loki:3.7.11
+    command: ["-config.file=/etc/loki/local.yml"]
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+    volumes:
+      - ./config/loki.yml:/etc/loki/local.yml:ro
+      - loki-data:/loki
+
+  alloy:
+    <<: *service
+    image: grafana/alloy:v1.21.2
+    user: "10004:10004"
+    command: ["run", "--storage.path=/state", "--disable-reporting", "/etc/alloy/config.alloy"]
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+    volumes:
+      - ./config/config.alloy:/etc/alloy/config.alloy:ro
+      - demo-logs:/logs/demo:ro
+      - listener-logs:/logs/listener:ro
+      - alloy-data:/state
+
+  grafana:
+    <<: *service
+    image: grafana/grafana:13.4.0
+    networks: [frontend, backend]
+    ports: ["127.0.0.1:${GRAFANA_PORT:-3000}:3000"]
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/grafana/key
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/provisioning/dashboards/overview.json
+    volumes:
+      - ./config/grafana:/etc/grafana/provisioning:ro
+      - grafana-key:/run/grafana:ro
+      - grafana-data:/var/lib/grafana
+
+networks:
+  backend:
+    internal: true
+  frontend: {}
+
+volumes:
+  webhook-key: {}
+  control-key: {}
+  grafana-key: {}
+  listener-state: {}
+  demo-state: {}
+  listener-logs: {}
+  demo-logs: {}
+  prometheus-data: {}
+  alertmanager-data: {}
+  grafana-data: {}
+  loki-data: {}
+  alloy-data: {}

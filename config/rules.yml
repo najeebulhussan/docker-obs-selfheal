@@ -1,0 +1,34 @@
+groups:
+  - name: repairs
+    rules:
+      - alert: DemoUnhealthy
+        expr: demo_healthy{job="demo"} == 0
+        for: 15s
+        labels: {scope: lab, severity: critical}
+        annotations:
+          summary: The demo is responding but failed its health check.
+      - alert: DemoArchivePressure
+        expr: demo_archive_eligible_bytes{job="demo"} > 1048576
+        for: 10s
+        labels: {scope: lab, severity: warning}
+        annotations:
+          summary: Old demo archives exceed one MiB.
+      - alert: DemoKeyExpiring
+        expr: demo_key_age_seconds{job="demo"} > 2592000
+        for: 10s
+        labels: {scope: lab, severity: warning}
+        annotations:
+          summary: The demo API key is older than 30 days.
+  - name: operator
+    rules:
+      - alert: TargetUnavailable
+        expr: up == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: 'Inspect {{ $labels.job }} manually. The scrape failed.'
+      - alert: RepairFailed
+        expr: sum(increase(selfheal_decisions_total{result="error"}[5m])) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: Check the decision log for a failed action.

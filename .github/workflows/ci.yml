@@ -1,0 +1,40 @@
+name: Incident drill
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**', 'LICENSE']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test the webhook, guardrails and runbooks
+        run: python3 -m unittest discover -s tests -v
+      - name: Validate and start the stack
+        run: |
+          docker compose config --quiet
+          docker compose up -d --build
+      - name: Verify alert thresholds and hold times
+        run: |
+          docker compose run --rm --no-deps --entrypoint /bin/promtool \
+            -v "$PWD/tests/rules.test.yml:/tests/rules.test.yml:ro" \
+            prometheus test rules /tests/rules.test.yml
+      - name: Exercise all repairs and verify recovery
+        run: python3 -u tests/smoke.py
+      - name: Diagnose failure
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --no-color --tail=50
+      - name: Remove disposable runner volumes
+        if: always()
+        run: docker compose down -v --remove-orphans
