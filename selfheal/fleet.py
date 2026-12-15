@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.request import urlopen
 
 from .common import event
+from .journal import Conflict, Journal
 from .onboard import validate
 
 INTERVAL = 3
@@ -59,6 +60,7 @@ class Fleet:
         self.decisions = {}
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
+        self.journal = Journal(self.db, clock)
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS recoveries (
                 service TEXT NOT NULL, incident REAL NOT NULL, attempted REAL NOT NULL,
@@ -93,6 +95,7 @@ class Fleet:
             (result, now, name, incident),
         )
         self.successes.pop(name, None)
+        self.journal.record(name, "restart", incident, result)
         event("service_outcome", service=name, result=result, started=incident)
 
     def sample(self, name):
@@ -105,6 +108,9 @@ class Fleet:
                 if last and last[:2] == (health, boot) and now - last[3] <= 10:
                     since = last[2]
                 self.samples[name] = (health, boot, since, now)
+                if health != 0 or not last or last[2] != since:
+                    self.journal.invalidate("cancelled", name)
+                self.journal.expire()
                 run = self._pending(name)
                 if not run:
                     return
@@ -128,7 +134,9 @@ class Fleet:
     def _plan(self, name, now):
         if self._pending(name):
             return "verifying"
-        if not self.active or self.registry[name] != "active":
+        if self.journal.until(name):
+            return "maintenance"
+        if not self.active or self.registry[name] == "observe":
             return "observe"
         attempts, last = self._limits(name, now)
         if attempts >= BUDGET:
@@ -142,7 +150,7 @@ class Fleet:
             return "healthy"
         return "eligible" if now - since >= HOLD else "holding"
 
-    def _reserve(self, name, incident):
+    def _reserve(self, name, incident, ticket=None):
         now = self.clock()
         if not -5 <= now - incident <= 3600:
             return "stale", None
@@ -155,15 +163,33 @@ class Fleet:
         _, boot, since, _ = self.samples[name]
         if incident < since - 5:
             return "stale", None
+        case = self.journal.lookup(name, "restart", incident)
+        if case and case["state"] in ("denied", "expired", "cancelled", "interrupted", "resolved"):
+            return "duplicate", None
+        if self.registry[name] == "manual":
+            if ticket is None:
+                self.journal.record(name, "restart", incident, "waiting", boot)
+                return "waiting", None
+            if (not case or case["id"] != ticket or case["state"] != "waiting"
+                    or case["boot"] != boot or now >= case["expires"]):
+                raise Conflict("Approval no longer available")
+            self.journal.update(ticket, "approved")
+        elif ticket is not None:
+            raise Conflict("Service policy changed")
+        self.journal.record(name, "restart", incident, "dispatching")
         self.db.execute("DELETE FROM recoveries WHERE attempted < ?", (now - RETENTION,))
         self.db.execute("INSERT INTO recoveries VALUES (?,?,?,?,'verifying',NULL)",
                         (name, incident, now, boot))
         return "reserved", boot
 
-    def _act(self, name, incident):
+    def _act(self, name, incident, ticket=None):
         with self.slots[name]:
             with self.lock, self.db:
-                decision, boot = self._reserve(name, incident)
+                decision, boot = self._reserve(name, incident, ticket)
+                if ticket is not None and not boot:
+                    raise Conflict("Approval is no longer eligible")
+                if not boot and decision not in ("waiting", "verifying", "duplicate", "stale"):
+                    self.journal.record(name, "restart", incident, decision)
             if not boot:
                 return decision
             # Reservation is durable before the request. An uncertain response never retries.
@@ -171,18 +197,46 @@ class Fleet:
             reply = self.transport(Path("/channels") / name / "guard.sock", boot)
             health, current, accepted = reply
             if current == boot and accepted:
+                with self.lock, self.db:
+                    self.journal.record(name, "restart", incident, "requested")
                 return "requested"
             if current == boot and health == 1:
                 with self.lock, self.db:
                     self._finish(name, incident, "cleared", self.clock())
                 return "cleared"
+            with self.lock, self.db:
+                self.journal.record(name, "restart", incident, "uncertain")
             return "uncertain"
+
+    def review(self, ticket, approve):
+        if type(ticket) is not int or ticket <= 0 or ticket >= 2**63:
+            raise ValueError("Invalid incident")
+        with self.lock, self.db:
+            case = self.journal.ticket(ticket)
+            if not case or case["state"] != "waiting" or case["expires"] <= self.clock():
+                raise Conflict("Request unavailable")
+            name = case["service"]
+            if self.registry.get(name) != "manual" or not self.active:
+                raise Conflict("Policy changed")
+            if not approve:
+                self.journal.update(ticket, "denied")
+                return "denied"
+        return self._act(name, case["started"], ticket)
+
+    def maintenance(self, name, minutes):
+        if name not in self.registry:
+            raise ValueError("Unknown service")
+        with self.slots[name], self.lock, self.db:
+            self.journal.maintenance(name, minutes)
 
     def process(self, name, status, incident):
         if name not in self.registry:
             return "ignored"
         result = "resolved" if status == "resolved" else self._act(name, incident)
         with self.lock:
+            if status == "resolved":
+                with self.db:
+                    self.journal.record(name, "restart", incident, "resolved")
             key = (name, result)
             self.decisions[key] = self.decisions.get(key, 0) + 1
         event("service_decision", service=name, result=result, started=incident)
@@ -204,6 +258,7 @@ class Fleet:
                 services.append({
                     "name": name, "mode": mode if self.active else "observe",
                     "health": health, "plan": self._plan(name, now), "attempts": attempts,
+                    "until": self.journal.until(name),
                     "last": latest["result"] if latest else "none",
                     "recovery_seconds": round(latest["finished"] - latest["attempted"], 2)
                     if latest and latest["result"] == "verified" else None,
@@ -222,6 +277,8 @@ class Fleet:
             tag = '{service="' + row["name"] + '"}'
             for metric, value in {
                 "health": row["health"], "active": int(row["mode"] == "active"),
+                "manual": int(row["mode"] == "manual"),
+                "maintenance": int(bool(row["until"])),
                 "attempts_15m": row["attempts"], "circuit_open": int(row["attempts"] >= BUDGET),
                 "verifying": int(row["last"] == "verifying"),
                 "timeout": int(row["last"] == "timeout"),

@@ -8,7 +8,7 @@ from .common import replace_secret, secret
 
 def initialize(root):
     # A separate volume for each recipient pair. Consumers get read-only mounts.
-    for name in ("webhook", "control", "grafana"):
+    for name in ("webhook", "control", "grafana", "operator"):
         folder = root / name
         folder.chmod(0o755)
         key = folder / "key"

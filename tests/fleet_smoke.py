@@ -6,11 +6,12 @@ import subprocess
 import time
 
 from smoke import compose, run_probe
+from console_smoke import approve_pending, check_login
 
 
 def counters():
     result = {}
-    for service in ("catalog", "reports"):
+    for service in ("catalog", "reports", "billing"):
         cid = compose("ps", "-q", service)
         count = subprocess.check_output(["docker", "inspect", "-f", "{{.RestartCount}}", cid])
         result[service] = (cid, int(count))
@@ -25,8 +26,10 @@ def fleet(view):
 def check(phase):
     rows = {row["name"]: row for row in fleet("plan")}
     print(phase, rows)
-    assert set(rows) == {"catalog", "reports"}
+    assert set(rows) == {"catalog", "reports", "billing"}
     assert rows["reports"]["mode"] == "observe"
+    assert rows["billing"]["mode"] == "manual"
+    assert rows["billing"]["health"] == 1
     assert rows["catalog"]["mode"] == "active"
     assert rows["catalog"]["health"] == 1
     if phase == "initial":
@@ -35,8 +38,8 @@ def check(phase):
     assert rows["reports"]["health"] == 0 and rows["reports"]["attempts"] == 0
     assert rows["catalog"]["last"] == "verified" and rows["catalog"]["attempts"] == 1
     history = fleet("history")
-    assert len(history) == 1 and history[0]["service"] == "catalog"
-    assert history[0]["result"] == "verified"
+    assert len(history) == 2 and {r["service"] for r in history} == {"catalog", "billing"}
+    assert all(r["result"] == "verified" for r in history)
     if phase == "fault":
         log = compose("logs", "--no-color", "listener")
         assert '"service":"reports","result":"observe"' in log, "waiting for observe decision"
@@ -59,11 +62,13 @@ def wait_for(phase):
 if __name__ == "__main__":
     run_probe("before")
     wait_for("initial")
+    check_login()
     before = counters()
     start = time.monotonic()
     for name in before:
         compose("exec", "-T", name, "python3", "-c",
                 "from pathlib import Path; Path('/tmp/shop-fault').touch()")
+    approve_pending()
     wait_for("fault")
     elapsed = time.monotonic() - start
     report = compose("exec", "-T", "listener", "python", "-m", "selfheal.fleet")
@@ -72,11 +77,13 @@ if __name__ == "__main__":
     wait_for("persistence")
     after = counters()
     assert before["reports"] == after["reports"], "observer service restarted"
+    cid, count = before["billing"]
+    assert after["billing"] == (cid, count + 1), "expected exactly one approved restart"
     cid, count = before["catalog"]
     assert after["catalog"] == (cid, count + 1), "expected one in-place restart"
     print(f"Verified isolated restart, observe mode and durable history. Drill took {elapsed:.1f}s.")
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a", encoding="utf-8") as out:
             out.write(f"## Service drill passed in {elapsed:.1f}s\n\n")
-            out.write("Catalog restarted once. Reports stayed degraded. The listener retained the result.\n\n")
+            out.write("Catalog restarted automatically. Billing restarted after approval. Reports stayed degraded. The listener retained the result.\n\n")
             out.write(f"~~~text\n{report}\n~~~\n")

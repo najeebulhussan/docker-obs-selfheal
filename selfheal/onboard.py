@@ -19,8 +19,8 @@ def validate(registry):
     for name, mode in registry.items():
         if not NAME.fullmatch(name) or name in PROTECTED:
             raise ValueError(f"Reserved or invalid service name: {name}")
-        if mode not in ("observe", "active"):
-            raise ValueError(f"Use observe or active for {name}")
+        if mode not in ("observe", "manual", "active"):
+            raise ValueError(f"Use observe, manual or active for {name}")
     return registry
 
 
@@ -54,7 +54,7 @@ def compile_overlay(inventory):
         mounts.append(f"{volume}:/channels/{name}:ro")
         entry = ["python3", "-I", "-B", "/opt/selfheal-guard.py",
                  "--port", str(port), "--path", path]
-        if registry[name] == "active":
+        if registry[name] in ("active", "manual"):
             entry.append("--active")
         services[name] = {
             "init": True, "restart": "unless-stopped",

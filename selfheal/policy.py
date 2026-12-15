@@ -81,6 +81,10 @@ class Policy:
         now = self.clock()
         if not -30 <= now - started <= MAX_AGE:
             return "stale"
+        if self.fleet:
+            with self.fleet.lock:
+                if self.fleet.journal.until("demo"):
+                    return "maintenance"
         if self.mode == "observe":
             return "observed"
         with self.db:
@@ -122,6 +126,9 @@ class Policy:
                 continue
             with self.lock:
                 outcome = self.decide(action, status, started)
+                if self.fleet and action and outcome != "stale":
+                    with self.fleet.lock, self.fleet.db:
+                        self.fleet.journal.record("demo", action, started, outcome)
                 self.counts[action or "unknown", outcome] += 1
                 event("decision", action=action or "unknown", result=outcome, started=started)
                 retry |= outcome in ("error", "retry")

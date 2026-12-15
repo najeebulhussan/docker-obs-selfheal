@@ -13,3 +13,4 @@ x-app: &app
 services:
   catalog: *app
   reports: *app
+  billing: *app

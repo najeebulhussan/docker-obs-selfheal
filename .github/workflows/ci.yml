@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
       - name: Test the webhook, guardrails and runbooks
         run: python3 -m unittest discover -s tests -v
-      - name: Render the two-service overlay
+      - name: Render the three-service overlay
         if: matrix.stack == 'services'
         run: |
           python3 -m selfheal.onboard examples/services.toml --plan
@@ -52,3 +52,24 @@ jobs:
       - name: Remove disposable runner volumes
         if: always()
         run: docker compose down -v --remove-orphans
+
+  walkthrough:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Exercise approval, maintenance and report download in Chrome
+        run: |
+          python3 -m venv /tmp/console-tests
+          /tmp/console-tests/bin/pip install -q playwright==1.55.0
+          mkdir -p /tmp/console-shots
+          CHROMIUM="$(command -v google-chrome)" UI_SHOTS=/tmp/console-shots /tmp/console-tests/bin/python tests/ui.py
+      - name: Save synthetic walkthrough screenshots
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: console-preview
+          path: /tmp/console-shots
+          retention-days: 5

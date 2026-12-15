@@ -10,3 +10,9 @@ command = ["python3", "-u", "/srv/shop.py"]
 port = 8000
 path = "/ready"
 command = ["python3", "-u", "/srv/shop.py"]
+
+[services.billing]
+mode = "manual"
+port = 8000
+path = "/ready"
+command = ["python3", "-u", "/srv/shop.py"]

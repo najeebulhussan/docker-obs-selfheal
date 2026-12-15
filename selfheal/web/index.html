@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Selfheal · Operations</title>
+  <link rel="stylesheet" href="app.css">
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <section id="login" class="login">
+    <form id="unlock">
+      <div class="brand"><span data-icon="pulse"></span>Selfheal</div>
+      <h1>Incident console</h1>
+      <p>Use your local operator key to view services and manage recovery requests.</p>
+      <label for="key">Operator key</label>
+      <input id="key" type="password" autocomplete="off" spellcheck="false" required>
+      <button class="primary">Open console <span data-icon="arrow"></span></button>
+      <p id="problem" role="alert"></p>
+      <details><summary>Where is my key?</summary><code>docker compose exec listener cat /run/operator/key</code></details>
+    </form>
+  </section>
+  <div id="workspace" hidden>
+    <aside>
+      <div class="brand"><span data-icon="pulse"></span>Selfheal</div>
+      <p class="kicker">Operations</p>
+      <nav aria-label="Operations">
+        <button data-page="overview"><span data-icon="grid"></span>Overview</button>
+        <button data-page="incidents"><span data-icon="activity"></span>Incidents</button>
+        <button data-page="services"><span data-icon="server"></span>Services</button>
+        <button data-page="maintenance"><span data-icon="calendar"></span>Maintenance</button>
+      </nav>
+      <div class="sideBottom">
+        <div class="stack"><span data-icon="layers"></span><div>Docker Compose<small id="mode">Local workspace</small></div></div>
+        <button id="logout"><span data-icon="lock"></span>Lock console</button>
+      </div>
+    </aside>
+    <main>
+      <header>
+        <div class="crumb"><span data-icon="layers"></span>Workspace <span data-icon="right"></span><strong id="breadcrumb">Overview</strong></div>
+        <div class="sync"><span id="connection" role="status">Connecting</span><time id="clock"></time><button id="refresh" aria-label="Refresh data"><span data-icon="refresh"></span></button></div>
+      </header>
+      <div class="page">
+        <div id="banner" role="alert" hidden></div>
+        <div class="headline"><h1 id="title">Incident overview</h1><button id="export" class="primary"><span data-icon="download"></span>Export report</button></div>
+        <div id="summary" class="card stats"></div>
+        <div id="overview">
+          <div class="pair">
+            <section class="card topology">
+              <div class="panelHead"><h2>Recovery map</h2><button class="link" data-page="services">All services <span data-icon="right"></span></button></div>
+              <div class="map" id="map"></div>
+              <div class="legend"><span><i class="dot ok"></i>Healthy</span><span><i class="dot bad"></i>Failed</span><span><i class="dot muted"></i>Unknown</span><span id="logHealth"></span></div>
+            </section>
+            <section class="card queue">
+              <div class="panelHead"><h2>Approval queue</h2><span id="pending" class="counter"></span></div>
+              <div id="requests"></div>
+            </section>
+          </div>
+        </div>
+        <section class="card records">
+          <div class="panelHead">
+            <h2 id="listTitle">Recent incidents</h2>
+            <div class="tools"><label class="search"><span data-icon="search"></span><input type="search" id="find" aria-label="Filter services and incidents" placeholder="Search services"></label>
+              <select id="filter" aria-label="Filter by status"></select></div>
+          </div>
+          <div id="rows"></div>
+          <button id="more" class="link" data-page="incidents">View all incidents <span data-icon="arrow"></span></button>
+        </section>
+        <footer>Selfheal <span>·</span> Times in UTC <span>·</span> <span id="foot"></span></footer>
+      </div>
+    </main>
+  </div>
+  <dialog id="detail" aria-labelledby="dialogTitle"></dialog>
+  <div role="status" id="toast" hidden></div>
+</body>
+</html>

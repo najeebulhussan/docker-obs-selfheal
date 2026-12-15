@@ -34,6 +34,7 @@ services:
     volumes:
       - webhook-key:/init/webhook
       - control-key:/init/control
+      - operator-key:/init/operator
       - grafana-key:/init/grafana
       - listener-state:/init/state
       - demo-state:/init/demo
@@ -58,6 +59,8 @@ services:
 
   listener:
     <<: *python
+    networks: [backend, console]
+    ports: ["127.0.0.1:${CONSOLE_PORT:-8787}:8787"]
     user: "10002:10002"
     environment:
       HEAL_MODE: ${HEAL_MODE:-active}
@@ -65,6 +68,7 @@ services:
       - webhook-key:/run/webhook:ro
       - control-key:/run/control:ro
       - listener-state:/state
+      - operator-key:/run/operator:ro
       - listener-logs:/logs
     healthcheck:
       test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8081/healthz', timeout=2)"]
@@ -151,10 +155,12 @@ networks:
   backend:
     internal: true
   frontend: {}
+  console: {}
 
 volumes:
   webhook-key: {}
   control-key: {}
+  operator-key: {}
   grafana-key: {}
   listener-state: {}
   demo-state: {}

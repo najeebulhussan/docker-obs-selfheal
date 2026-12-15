@@ -1,3 +1,5 @@
 **
 !selfheal/
 !selfheal/*.py
+!selfheal/web/
+!selfheal/web/**
