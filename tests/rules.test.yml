@@ -46,3 +46,28 @@ tests:
       - eval_time: 20s
         alertname: DemoArchivePressure
         exp_alerts: []
+  - interval: 5s
+    input_series:
+      - series: 'selfheal_service_health{job="listener",instance="listener:8081",service="catalog"}'
+        values: '0 0 0 0 0 1 1 1 1 1'
+      - series: 'selfheal_service_health{job="listener",instance="listener:8081",service="reports"}'
+        values: '-1 -1 -1 -1 -1 -1 -1 -1 -1 -1'
+    alert_rule_test:
+      - eval_time: 15s
+        alertname: ServiceUnhealthy
+        exp_alerts: []
+      - eval_time: 20s
+        alertname: ServiceUnhealthy
+        exp_alerts:
+          - exp_labels: {job: listener, instance: "listener:8081", scope: fleet, severity: critical, service: catalog}
+            exp_annotations:
+              summary: 'catalog is returning HTTP 5xx.'
+      - eval_time: 25s
+        alertname: ServiceUnhealthy
+        exp_alerts: []
+      - eval_time: 45s
+        alertname: ServiceProbeUnknown
+        exp_alerts:
+          - exp_labels: {job: listener, instance: "listener:8081", service: reports, severity: warning}
+            exp_annotations:
+              summary: 'Inspect the health endpoint and guard for reports.'

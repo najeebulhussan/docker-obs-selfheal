@@ -11,6 +11,10 @@ permissions:
 
 jobs:
   verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: [base, services]
     runs-on: ubuntu-latest
     timeout-minutes: 14
     steps:
@@ -19,6 +23,12 @@ jobs:
           persist-credentials: false
       - name: Test the webhook, guardrails and runbooks
         run: python3 -m unittest discover -s tests -v
+      - name: Render the two-service overlay
+        if: matrix.stack == 'services'
+        run: |
+          python3 -m selfheal.onboard examples/services.toml --plan
+          python3 -m selfheal.onboard examples/services.toml -o compose.services.json
+          echo "COMPOSE_FILE=compose.yaml:examples/apps.yaml:compose.services.json" >> "$GITHUB_ENV"
       - name: Validate and start the stack
         run: |
           docker compose config --quiet
@@ -29,7 +39,11 @@ jobs:
             -v "$PWD/tests/rules.test.yml:/tests/rules.test.yml:ro" \
             prometheus test rules /tests/rules.test.yml
       - name: Exercise all repairs and verify recovery
+        if: matrix.stack == 'base'
         run: python3 -u tests/smoke.py
+      - name: Verify opt-in, observation and recovery across services
+        if: matrix.stack == 'services'
+        run: python3 -u tests/fleet_smoke.py
       - name: Diagnose failure
         if: failure()
         run: |

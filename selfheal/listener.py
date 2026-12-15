@@ -7,6 +7,7 @@ import sqlite3
 from functools import partial
 
 from .common import Handler, Server, configure_log, event, secret
+from .fleet import Fleet
 from .policy import Policy, parse
 
 MAX_BODY = 128 * 1024
@@ -31,6 +32,8 @@ class Listener(Handler):
     def do_GET(self):
         if self.path == "/healthz":
             return self.reply(200, "ready\n")
+        if self.path == "/fleet" and self.client_address[0] == "127.0.0.1" and self.server.app.fleet:
+            return self.reply(200, json.dumps(self.server.app.fleet.report()))
         if self.path == "/metrics":
             return self.reply(200, self.server.app.metrics(), metrics=True)
         self.reply(404)
@@ -52,7 +55,8 @@ class Listener(Handler):
             raw = self.rfile.read(size)
             if len(raw) != size:
                 return self.reply(400)
-            batch = parse(json.loads(raw))
+            fleet = self.server.app.fleet
+            batch = parse(json.loads(raw), fleet.registry if fleet else ())
         except (ValueError, RecursionError, OverflowError):
             return self.reply(400)
         try:
@@ -66,7 +70,9 @@ if __name__ == "__main__":
     configure_log("/logs/events.log")
     send = partial(dispatch, token=secret("/run/control/key"))
     mode = os.getenv("HEAL_MODE", "observe")
-    policy = Policy("/state/attempts.sqlite", send, mode)
+    fleet = Fleet("/state/fleet.sqlite", json.loads(os.getenv("HEAL_SERVICES", "{}")), mode)
+    policy = Policy("/state/attempts.sqlite", send, mode, fleet=fleet)
+    fleet.start()
     with Server(("0.0.0.0", 8081), Listener, policy) as server:
         server.token = secret("/run/webhook/key")
         event("ready", service="listener", mode=mode)

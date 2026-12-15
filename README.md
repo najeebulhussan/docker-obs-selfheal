@@ -5,6 +5,18 @@
 
 **Break a service, watch an alert fire, and verify its recovery in Grafana.** This self-hosted Docker Compose lab runs three incident drills with a Python standard-library webhook receiver. It needs no cloud account, host log directory or Docker socket.
 
+## Bring your own services
+
+The optional service supervisor supports up to 12 independent, single-replica Linux services with Python 3.11+ available in each image. No changes to application source are needed. A separate monitoring mode for each service lets you watch one service and recover another.
+
+Preview the included two-service example with Python 3.11+.
+
+```sh
+python3 -m selfheal.onboard examples/services.toml --plan
+```
+
+See [the service guide](docs/services.md) for a live drill, configuration and recovery limits.
+
 ## Quick start
 
 Use Docker with Compose v2 and Linux containers. From a terminal, run
@@ -72,7 +84,7 @@ flowchart TD
 
 ## Safety and scope
 
-The default active mode can change only the bundled demo and its named volume. To record decisions without applying them, put `HEAL_MODE=observe` in a local `.env` before starting. Only Grafana is published, bound to `127.0.0.1`. The internal services assume a trusted single Docker host.
+The base Compose stack can change only the bundled demo and its named volume. Additional services require an explicit overlay. Only services configured as active can receive a restart request. To record decisions without applying them, put `HEAL_MODE=observe` in a local `.env` before starting. Only Grafana is published, bound to `127.0.0.1`. The internal services assume a trusted single Docker host.
 
 Production workloads need their own recovery contract, identity controls and escalation path. See the [trust boundaries and adoption checklist](SECURITY.md) before extending this lab.
 

@@ -18,7 +18,7 @@ COOLDOWN = 60
 MAX_ALERTS = 32
 
 
-def parse(payload):
+def parse(payload, services=()):
     if not isinstance(payload, dict) or payload.get("version") != "4":
         raise ValueError("Unsupported webhook")
     alerts = payload.get("alerts")
@@ -45,16 +45,23 @@ def parse(payload):
             "job": "demo", "instance": "demo:8080", "scope": "lab"
         }.items()):
             action = None
+        name = labels.get("service")
+        if name in services and all(labels.get(k) == v for k, v in {
+            "alertname": "ServiceUnhealthy", "job": "listener",
+            "instance": "listener:8081", "scope": "fleet",
+        }.items()):
+            action = "service/" + name
         batch.append((action, status, dt.timestamp()))
     # Handle other repairs first if all three alerts arrive together.
     return sorted(batch, key=lambda item: item[0] == "restart")
 
 
 class Policy:
-    def __init__(self, path, dispatch, mode, clock=time.time):
+    def __init__(self, path, dispatch, mode, clock=time.time, fleet=None):
         if mode not in ("active", "observe"):
             raise ValueError("HEAL_MODE must be active or observe")
         self.mode = mode
+        self.fleet = fleet
         self.dispatch = dispatch
         self.clock = clock
         self.lock = Lock()
@@ -108,8 +115,12 @@ class Policy:
 
     def process(self, batch):
         retry = False
-        with self.lock:
-            for action, status, started in batch:
+        for action, status, started in batch:
+            if action and action.startswith("service/"):
+                if self.fleet:
+                    self.fleet.process(action.split("/", 1)[1], status, started)
+                continue
+            with self.lock:
                 outcome = self.decide(action, status, started)
                 self.counts[action or "unknown", outcome] += 1
                 event("decision", action=action or "unknown", result=outcome, started=started)
@@ -127,4 +138,4 @@ class Policy:
                 f'selfheal_decisions_total{{action="{a}",result="{r}"}} {n}'
                 for (a, r), n in sorted(self.counts.items())
             )
-            return "\n".join(rows) + "\n"
+        return "\n".join(rows) + "\n" + (self.fleet.metrics() if self.fleet else "")

@@ -1,0 +1,15 @@
+x-app: &app
+  image: python:3.13-slim
+  user: "10005:10005"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  network_mode: none
+  command: ["python3", "-u", "/srv/shop.py"]
+  tmpfs:
+    - /tmp
+  volumes:
+    - ./examples/shop.py:/srv/shop.py:ro
+services:
+  catalog: *app
+  reports: *app

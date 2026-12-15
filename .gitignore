@@ -9,3 +9,5 @@ __pycache__/
 .coverage
 .pytest_cache/
 .DS_Store
+/services.local.toml
+/compose.services.json

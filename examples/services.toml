@@ -1,0 +1,12 @@
+# These service names must also exist in your application Compose file.
+[services.catalog]
+mode = "active"
+port = 8000
+path = "/ready"
+command = ["python3", "-u", "/srv/shop.py"]
+
+[services.reports]
+# Omit mode for observe-only.
+port = 8000
+path = "/ready"
+command = ["python3", "-u", "/srv/shop.py"]

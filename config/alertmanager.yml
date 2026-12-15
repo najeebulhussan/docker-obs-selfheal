@@ -1,19 +1,25 @@
 route:
   receiver: observe-only
-  group_by: [job, instance, alertname]
+  group_by: [job, instance, alertname, service]
   group_wait: 2s
   group_interval: 5s
   repeat_interval: 1m
   routes:
-    - receiver: lab-repairs
+    - receiver: repairs
       matchers:
         - 'scope="lab"'
         - 'job="demo"'
         - 'instance="demo:8080"'
         - 'alertname=~"DemoUnhealthy|DemoArchivePressure|DemoKeyExpiring"'
+    - receiver: repairs
+      matchers:
+        - 'scope="fleet"'
+        - 'job="listener"'
+        - 'instance="listener:8081"'
+        - 'alertname="ServiceUnhealthy"'
 receivers:
   - name: observe-only
-  - name: lab-repairs
+  - name: repairs
     webhook_configs:
       - url: http://listener:8081/alerts
         send_resolved: true

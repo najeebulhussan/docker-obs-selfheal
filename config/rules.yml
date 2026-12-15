@@ -32,3 +32,27 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: Check the decision log for a failed action.
+  - name: services
+    rules:
+      - alert: ServiceUnhealthy
+        expr: selfheal_service_health{job="listener"} == 0
+        for: 20s
+        labels: {scope: fleet, severity: critical}
+        annotations:
+          summary: '{{ $labels.service }} is returning HTTP 5xx.'
+      - alert: ServiceProbeUnknown
+        expr: selfheal_service_health{job="listener"} < 0
+        for: 45s
+        labels: {severity: warning}
+        annotations:
+          summary: 'Inspect the health endpoint and guard for {{ $labels.service }}.'
+      - alert: ServiceRecoveryUnverified
+        expr: selfheal_service_timeout{job="listener"} == 1
+        labels: {severity: critical}
+        annotations:
+          summary: 'Recovery timed out for {{ $labels.service }}. Review the last attempt.'
+      - alert: ServiceRestartLimit
+        expr: selfheal_service_circuit_open{job="listener"} == 1
+        labels: {severity: warning}
+        annotations:
+          summary: '{{ $labels.service }} used its restart budget. Further attempts are blocked.'

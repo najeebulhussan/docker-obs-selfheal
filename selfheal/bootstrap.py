@@ -31,3 +31,6 @@ def initialize(root):
 
 if __name__ == "__main__":
     initialize(Path("/init"))
+    for channel in Path("/channels").glob("*"):
+        # Each named volume is writable by just its workload after bootstrap.
+        channel.chmod(0o733)
