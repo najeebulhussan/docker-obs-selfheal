@@ -562,5 +562,16 @@
         "overrides": []
       }
     }
+  ],
+  "links": [
+    {
+      "title": "Service recovery",
+      "type": "link",
+      "url": "/d/service-recovery/service-recovery",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false,
+      "icon": "dashboard"
+    }
   ]
 }

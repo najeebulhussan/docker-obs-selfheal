@@ -15,7 +15,14 @@ Preview the included two-service example with Python 3.11+.
 python3 -m selfheal.onboard examples/services.toml --plan
 ```
 
-See [the service guide](docs/services.md) for a live drill, configuration and recovery limits.
+In the [two-service CI drill](https://github.com/najeebulhussan/docker-obs-selfheal/actions/runs/49440287711/job/152187681445), both endpoints returned HTTP 503. The listener restarted only the active service. GitHub Actions verified the restart counts and confirmed that the decision history survived a listener restart.
+
+| Service | Policy | Container restarts | Result |
+|---|---|---:|---|
+| catalog | Active | 1 | Healthy with a new process and two successful probes |
+| reports | Observe | 0 | Remained degraded for operator review |
+
+[Run the two-service drill and connect your own app](docs/services.md)
 
 ## Quick start
 
@@ -77,10 +84,10 @@ flowchart TD
 ```
 
 - **Prometheus** evaluates [alert rules](config/rules.yml) every five seconds. A failed scrape is an operator alert, with no automatic restart.
-- **Alertmanager** sends only the three matching lab alerts to the [listener](selfheal/listener.py). Each item in a batch is validated independently before any action runs.
+- **Alertmanager** routes the three demo alerts and eligible service alerts to the [listener](selfheal/listener.py). Each item in a batch is validated independently before any action runs.
 - **The listener** records attempts in SQLite. It suppresses duplicate incidents and enforces a separate cooldown per action across restarts.
 - **The demo** checks its current state before applying a [runbook](selfheal/actions.py). A restart acknowledgment means the request was accepted. Health and uptime establish whether recovery succeeded.
-- **Grafana** presents a provisioned [nine-panel dashboard](config/grafana/dashboards/overview.json) with metrics and a Loki incident timeline.
+- **Grafana** presents a provisioned [nine-panel dashboard](config/grafana/dashboards/overview.json) with metrics and a Loki incident timeline. A second dashboard, **Service recovery**, shows enrolled workloads, restart limits and measured recovery time.
 
 ## Safety and scope
 
@@ -96,7 +103,7 @@ Run the Python tests without Docker or extra packages using Python 3.11 or newer
 python3 -m unittest discover -s tests -v
 ```
 
-[GitHub Actions](.github/workflows/ci.yml) also starts a fresh stack, tests the rules with promtool, and checks the real restart count, key age, archive cleanup, resolved alerts, Grafana dashboard and Loki logs.
+[GitHub Actions](.github/workflows/ci.yml) also starts a fresh stack, tests the rules with promtool, and checks the real restart count, key age, archive cleanup, resolved alerts, Grafana dashboards and Loki logs. A separate job fails two services simultaneously, checks the restart count on each and restarts the listener to verify its stored history.
 
 ```sh
 docker compose down

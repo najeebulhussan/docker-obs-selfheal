@@ -11,3 +11,4 @@ __pycache__/
 .DS_Store
 /services.local.toml
 /compose.services.json
+/apps.local.yaml

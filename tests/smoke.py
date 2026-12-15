@@ -42,9 +42,18 @@ def grafana():
         try:
             dashboard = get("/apis/dashboard.grafana.app/v1/namespaces/default/dashboards/selfheal")
             assert dashboard["spec"]["title"] == "Incident response"
+            fleet = get("/apis/dashboard.grafana.app/v1/namespaces/default/dashboards/service-recovery")
+            assert fleet["spec"]["title"] == "Service recovery"
+            assert len(fleet["spec"]["panels"]) == 9
             for uid in ("metrics", "logs"):
                 assert get(f"/api/datasources/uid/{uid}/health")["status"] == "OK", uid
-            print("Verified Grafana login, dashboard and both data sources")
+            panels = dashboard["spec"]["panels"] + fleet["spec"]["panels"]
+            checks = Path(__file__).with_name("panels.py").read_text(encoding="utf-8")
+            subprocess.run(
+                ["docker", "compose", "exec", "-T", "listener", "python", "-c", checks],
+                text=True, check=True, input=json.dumps(panels),
+            )
+            print("Verified Grafana login, both dashboards and both data sources")
             return
         except (OSError, AssertionError, KeyError) as exc:
             if time.monotonic() >= deadline:

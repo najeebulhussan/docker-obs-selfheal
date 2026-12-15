@@ -1,5 +1,7 @@
 # Operator guide
 
+This guide covers the base stack. For additional containers, use the [service guide](services.md).
+
 ## Before the first drill
 
 Use a trusted Docker host with Linux containers, Compose v2 and an available local port. Add `GRAFANA_PORT=3300` to a project-local `.env` to use port 3300 instead of 3000. The default project name is `docker-obs-selfheal`. Use a unique Compose project name and port for each simultaneous copy.
