@@ -58,7 +58,8 @@ class Policy:
         self.dispatch = dispatch
         self.clock = clock
         self.lock = Lock()
-        self.counts = Counter()
+        # Pre-initialize the error series so the first failure registers as an increase.
+        self.counts = Counter({(a, "error"): 0 for a in ACTIONS.values()})
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.execute(
             "CREATE TABLE IF NOT EXISTS attempts (action TEXT, started REAL, "

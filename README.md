@@ -1,23 +1,95 @@
 # docker-obs-selfheal
 
-Start a local incident-response lab with Prometheus, Alertmanager, Grafana, Loki and Alloy.
-Exercise three Python runbooks without sharing the Docker socket.
+[![Incident drill](https://github.com/najeebulhussan/docker-obs-selfheal/actions/workflows/ci.yml/badge.svg)](https://github.com/najeebulhussan/docker-obs-selfheal/actions/workflows/ci.yml)
+[![License MIT](https://img.shields.io/badge/license-MIT-24785d)](LICENSE)
 
-~~~sh
+**Break a service, watch an alert fire, and verify its recovery in Grafana.** This self-hosted Docker Compose lab runs three incident drills with a Python standard-library webhook receiver. It needs no cloud account, host log directory or Docker socket.
+
+## Quick start
+
+Use Docker with Compose v2 and Linux containers. From a terminal, run
+
+```sh
+git clone https://github.com/najeebulhussan/docker-obs-selfheal.git
+cd docker-obs-selfheal
 docker compose up -d --build
+```
+
+Get the generated initial password in a private terminal.
+
+```sh
 docker compose exec grafana cat /run/grafana/key
-~~~
+```
 
-Sign in to [Grafana](http://127.0.0.1:3000) as **admin** with the generated password.
-Once the dashboard shows **Healthy**, run the following drill.
+Open [Grafana on localhost](http://127.0.0.1:3000), sign in as **admin** and wait for **Healthy** and **Active** on the Incident response dashboard. The bootstrap container exits successfully after preparing the volumes. First startup includes image downloads.
 
-~~~sh
+You can also inspect the latest Prometheus data directly from the terminal.
+
+```sh
+docker compose exec listener python -m selfheal.status
+```
+
+### Run the incident drill
+
+```sh
 docker compose exec demo python -m selfheal.inject all
 docker compose logs -f listener demo
-~~~
+```
 
-This intentionally degrades the bundled service, creates synthetic archives and ages a lab key.
-The service checks each fault again before repairing it. Only the demo is eligible.
-Use HEAL_MODE=observe in a local .env to record decisions without triggering actions.
+Watch **Service health** drop while the scrape target is still reachable. The archive size and key age should fall first. The demo then accepts a restart, exits and comes back healthy with a new uptime. Press Ctrl+C to stop following the logs. The stack stays running.
 
-[MIT License](LICENSE)
+| Replace `all` with | Fault introduced | Guarded repair | Evidence of recovery |
+|---|---|---|---|
+| `prune` | Three synthetic, backdated archives | Delete up to 32 matching archives when eligible data exceeds 1 MiB for 10 seconds | Eligible bytes return to zero |
+| `rotate` | Set the lab key age to 31 days | Atomically replace the demo API key after 10 seconds above 30 days | Key age resets and the old key loses access |
+| `restart` | Fail the health endpoint while keeping metrics available | After 15 seconds, ask the demo to exit so Docker restarts it | Uptime resets and health recovers |
+
+Allow a minute for scraping, alert delivery and resolution. Wait at least 60 seconds between drills of the same type. A repeated or delayed notification can be suppressed. The [operator guide](docs/operations.md) covers observe mode, troubleshooting and repeat tests.
+
+The [first recorded drill](https://github.com/najeebulhussan/docker-obs-selfheal/actions/runs/49438107158) took about 39 seconds from injection to the final checks on a GitHub-hosted runner. This includes waiting for resolved alerts and log ingestion. Startup time is separate.
+
+## How recovery works
+
+```mermaid
+flowchart TD
+  D["Demo service"] -->|"Health, key age and archive size"| P["Prometheus"]
+  P -->|"Sustained faults"| A["Alertmanager"]
+  A -->|"Authenticated webhook"| W["Python listener"]
+  W -->|"Fixed action after policy checks"| D
+  W -->|"Decisions"| P
+  W -->|"Audit events"| F["Grafana Alloy"]
+  D -->|"Service events"| F
+  F --> L["Loki"]
+  L -->|"Logs"| G["Grafana"]
+  P -->|"Metrics"| G
+```
+
+- **Prometheus** evaluates [alert rules](config/rules.yml) every five seconds. A failed scrape is an operator alert, with no automatic restart.
+- **Alertmanager** sends only the three matching lab alerts to the [listener](selfheal/listener.py). Each item in a batch is validated independently before any action runs.
+- **The listener** records attempts in SQLite. It suppresses duplicate incidents and enforces a separate cooldown per action across restarts.
+- **The demo** checks its current state before applying a [runbook](selfheal/actions.py). A restart acknowledgment means the request was accepted. Health and uptime establish whether recovery succeeded.
+- **Grafana** presents a provisioned [nine-panel dashboard](config/grafana/dashboards/overview.json) with metrics and a Loki incident timeline.
+
+## Safety and scope
+
+The default active mode can change only the bundled demo and its named volume. To record decisions without applying them, put `HEAL_MODE=observe` in a local `.env` before starting. Only Grafana is published, bound to `127.0.0.1`. The internal services assume a trusted single Docker host.
+
+Production workloads need their own recovery contract, identity controls and escalation path. See the [trust boundaries and adoption checklist](SECURITY.md) before extending this lab.
+
+## Test and stop
+
+Run the Python tests without Docker or extra packages using Python 3.11 or newer.
+
+```sh
+python3 -m unittest discover -s tests -v
+```
+
+[GitHub Actions](.github/workflows/ci.yml) also starts a fresh stack, tests the rules with promtool, and checks the real restart count, key age, archive cleanup, resolved alerts, Grafana dashboard and Loki logs.
+
+```sh
+docker compose down
+```
+
+This keeps data and credentials for the next run. See [operations](docs/operations.md#reset-a-disposable-lab) for a full reset.
+
+[MIT](LICENSE) · [Operator guide](docs/operations.md) · [Security](SECURITY.md)
