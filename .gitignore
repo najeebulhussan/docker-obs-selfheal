@@ -12,3 +12,4 @@ __pycache__/
 /services.local.toml
 /compose.services.json
 /apps.local.yaml
+/selfheal-demo.html

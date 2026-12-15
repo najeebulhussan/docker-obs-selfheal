@@ -8,14 +8,14 @@ This project is a single-host lab with a deliberately faultable workload. Run it
 |---|---|
 | Bootstrap | One-shot root process without networking. Initializes named volumes and random secrets, then exits. |
 | Alertmanager | Read-only webhook key. Can submit alerts to the listener. |
-| Listener | Webhook and demo control keys. Can reach three fixed demo operations and contact each explicitly mounted guard. Persists decisions and verification state. |
+| Listener | Operator, webhook and demo control keys. Can reach three fixed demo operations and contact each explicitly mounted guard. Persists decisions and verification state. |
 | Optional guard | Can stop its own foreground process group. Checks only a preconfigured loopback path. Each service has its own socket volume. |
 | Demo | Control key, private API key, synthetic archives and its own event files. Can exit its own process. |
 | Alloy | Reads the two event directories and writes its tail positions. |
 | Grafana | Reads its initial password and connects to metrics and logs. Its admin account is privileged within Grafana. |
 | Docker operator | Full control over the lab and access to its secrets. Protect access to the daemon and volumes. |
 
-The control key, incoming webhook key and Grafana password are independent random values. Only the relevant volumes are mounted into each service. The bootstrap process preserves keys on subsequent starts. Named volumes are not encrypted by this project.
+The operator key, control key, incoming webhook key and Grafana password are independent random values. Only the relevant volumes are mounted into each service. The bootstrap process preserves keys on subsequent starts. Named volumes are not encrypted by this project.
 
 ## Limits of the design
 
@@ -26,6 +26,12 @@ The control key, incoming webhook key and Grafana password are independent rando
 - The deduplication ledger assumes a single listener and a reliable local clock. A crash after reservation can leave a pending attempt. Inspect the workload before intervening. Exactly-once delivery is not guaranteed.
 - A single local key replacement is sufficient for the demo. A real rotation needs a secret manager, client rollout, verification and a rollback or overlap window. The drill never changes the webhook or Grafana credentials.
 - Local audit files and Loki data are mutable by the host administrator. Use an independent audit sink for compliance requirements. Image versions are tags. Review and pin verified digests before relying on them in production.
+
+## Operator console
+
+The console listens separately from the webhook. The console key authorizes both reads and decisions, including approving disruptive restarts of manually enrolled services. Keep it in a private terminal. The browser uses an in-memory bearer key and same-origin requests. Reload or lock the console to clear the browser state. Hosts and origins are checked in addition to the key. There is no multi-user identity system, SSO or independent sign-off. Manual approval is enforced by the listener. Active and manual service guards both accept eligible restart requests from that listener.
+
+The local port mapping and a dedicated bridge restrict host exposure. A Docker administrator can access keys and change these controls. Use a trusted machine and avoid sharing a daemon with other tenants. This is plain HTTP. Do not expose the port as a remote admin interface. Downloaded reports can contain internal service names and incident times.
 
 ## Optional service enrollment
 

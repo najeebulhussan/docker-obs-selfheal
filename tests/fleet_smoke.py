@@ -1,4 +1,4 @@
-"""Prove that a simultaneous fault restarts exactly the opted-in container."""
+"""Compare automatic, manual and observe modes under simultaneous faults."""
 
 import json
 import os
@@ -6,7 +6,7 @@ import subprocess
 import time
 
 from smoke import compose, run_probe
-from console_smoke import approve_pending, check_login
+from console_smoke import approve_pending, check_login, request
 
 
 def counters():
@@ -75,6 +75,14 @@ if __name__ == "__main__":
     print(report)
     compose("restart", "listener")
     wait_for("persistence")
+    records = request("/api/state")["incidents"]
+    attempts = {r["service"]: r for r in records if r["action"] == "restart"}
+    assert attempts["catalog"]["state"] == "verified"
+    assert attempts["reports"]["state"] == "observe"
+    assert attempts["billing"]["state"] == "verified"
+    steps = [e["step"] for e in attempts["billing"]["events"]]
+    assert steps == ["waiting", "approved", "dispatching", "requested", "verified"], steps
+    print("Verified durable approval timeline after listener restart")
     after = counters()
     assert before["reports"] == after["reports"], "observer service restarted"
     cid, count = before["billing"]

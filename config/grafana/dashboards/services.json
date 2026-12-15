@@ -377,7 +377,7 @@
       },
       "type": "state-timeline",
       "title": "Effective restart policy",
-      "description": "Global observe mode overrides active configuration. Active services are still subject to health and rate checks.",
+      "description": "Maintenance pauses new decisions. Global observe mode overrides per-service restart permissions.",
       "datasource": {
         "type": "prometheus",
         "uid": "metrics"
@@ -389,7 +389,7 @@
             "uid": "metrics"
           },
           "refId": "A",
-          "expr": "selfheal_service_active",
+          "expr": "clamp_max(selfheal_service_active + 2 * selfheal_service_manual + 3 * selfheal_service_maintenance, 3)",
           "range": true,
           "instant": false,
           "legendFormat": "{{service}}"
@@ -428,6 +428,16 @@
                   "text": "Active",
                   "color": "green",
                   "index": 1
+                },
+                "2": {
+                  "text": "Approval required",
+                  "index": 2,
+                  "color": "orange"
+                },
+                "3": {
+                  "text": "Maintenance",
+                  "index": 3,
+                  "color": "purple"
                 }
               }
             }
@@ -442,6 +452,14 @@
               {
                 "value": 1,
                 "color": "green"
+              },
+              {
+                "value": 2,
+                "color": "orange"
+              },
+              {
+                "value": 3,
+                "color": "purple"
               }
             ]
           },

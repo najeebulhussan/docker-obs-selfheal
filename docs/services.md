@@ -9,18 +9,20 @@ docker compose -f compose.yaml -f examples/apps.yaml -f compose.services.json up
 docker compose exec listener python -m selfheal.fleet plan
 ~~~
 
-The extra services are plain Python HTTP applications. Neither service needs access to the monitoring network. The listener checks each app over its own Unix socket in a named volume. Only catalog is armed. Reports is observe-only.
+The extra services are plain Python HTTP applications. None of these services need access to the monitoring network. The listener checks each app over its own Unix socket in a named volume. Catalog is automatic. Billing requires approval. Reports is observe-only. Get the key with `docker compose exec listener cat /run/operator/key` and open [the console](http://127.0.0.1:8787).
 
 ~~~sh
 docker compose -f compose.yaml -f examples/apps.yaml -f compose.services.json exec catalog touch /tmp/shop-fault
+docker compose -f compose.yaml -f examples/apps.yaml -f compose.services.json exec billing touch /tmp/shop-fault
 docker compose -f compose.yaml -f examples/apps.yaml -f compose.services.json exec reports touch /tmp/shop-fault
 docker compose exec listener python -m selfheal.fleet plan
 docker compose exec listener python -m selfheal.fleet history --json
 ~~~
 
-Watch catalog recover after a sustained failure. Reports stays degraded until you clear its fault manually.
+Watch catalog recover automatically. After a sustained failure select **Review** in the billing approval queue and **Approve restart**. Check for **Verified** in the [console](console.md). Denial leaves the app degraded. Repeated notifications for the same incident cannot trigger a second approval. Reports stays degraded until you clear the fault manually. Run the following commands to remove synthetic faults and stop the example.
 
 ~~~sh
+docker compose -f compose.yaml -f examples/apps.yaml -f compose.services.json exec billing rm -f /tmp/shop-fault
 docker compose -f compose.yaml -f examples/apps.yaml -f compose.services.json exec reports rm -f /tmp/shop-fault
 docker compose -f compose.yaml -f examples/apps.yaml -f compose.services.json down
 ~~~
@@ -51,7 +53,7 @@ docker compose -f compose.yaml -f apps.local.yaml -f compose.services.json up -d
 ~~~
 
 5. Check the live plan with `docker compose exec listener python -m selfheal.fleet plan --json`. Open **Service recovery** from the main Grafana dashboard. Confirm health during normal traffic and during a controlled staging failure. The base stack and overlay must always use the same Compose project name.
-6. To arm a service, set its mode to `active`, generate a new override file and rerun the same Compose commands with that filename. Use the same three files for subsequent lifecycle commands. Global `HEAL_MODE=observe` overrides all per-service active settings. Changing only the global setting and recreating the listener is a way to suspend automation without recreating the application.
+6. To require operator approval set `mode = "manual"`. For automatic restarts set `mode = "active"`. After either change, generate a new override file and rerun the same Compose commands with that filename. Use the same three files for subsequent lifecycle commands. Global `HEAL_MODE=observe` overrides all per-service active settings. Changing only the global setting and recreating the listener is a way to suspend automation without recreating the application.
 7. To remove the supervisor, bring up the original application definition without the generated override. Use the same project name and verify the original command, restart policy and health after recreation. Keep the SQLite volumes if you need incident history.
 
 ## Decision and verification rules
@@ -61,6 +63,7 @@ docker compose -f compose.yaml -f apps.local.yaml -f compose.services.json up -d
 | HTTP 2xx | Healthy. The guard rejects a restart request. |
 | HTTP 5xx | The listener samples every three seconds. Prometheus and the listener independently require 20 seconds of failure. |
 | Timeout, unavailable socket, redirect, 4xx or other response | Unknown. No restart. An operator alert fires after 45 seconds of unknown health. |
+| Eligible and manual | The console queues one approval bound to the failure and process. It expires in ten minutes. |
 | Eligible and active | The listener reserves an attempt in SQLite. The guard checks the process identity and health again, then terminates only its own app. Docker starts the container again. |
 | Response lost | The listener waits for evidence of recovery. It does not replay the same request. |
 | New boot and two healthy probes | The attempt becomes verified. Elapsed time measures reservation to verification and excludes alert detection. |

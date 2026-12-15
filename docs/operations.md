@@ -12,7 +12,7 @@ docker compose ps -a
 docker compose exec listener python -m selfheal.status
 ```
 
-Expect one completed bootstrap job and seven running services. Allow time for all five Prometheus targets to appear. The first sign-in uses **admin** and the password from `docker compose exec grafana cat /run/grafana/key`. Grafana stores subsequent password changes in its database. The file holds only the initial value.
+Expect one completed bootstrap job and seven running services. Allow time for all five Prometheus targets to appear. For the operator UI, see the [console guide](console.md). Grafana sign-in uses **admin** and the password from `docker compose exec grafana cat /run/grafana/key`. Grafana stores subsequent password changes in its database. The file holds only the initial value.
 
 ## Preview without repairs
 
@@ -77,13 +77,13 @@ For an empty timeline check `docker compose logs --tail=60 alloy loki`. For an a
 Use a fresh disposable project. The test requires Docker, Python 3.11 or newer, active mode, the initial Grafana password and no previous incidents. This example uses a POSIX shell.
 
 ```sh
-export COMPOSE_PROJECT_NAME=selfheal-check GRAFANA_PORT=3301 HEAL_MODE=active
+export COMPOSE_PROJECT_NAME=selfheal-check GRAFANA_PORT=3301 CONSOLE_PORT=8788 HEAL_MODE=active
 docker compose up -d --build
 docker compose run --rm --no-deps --entrypoint /bin/promtool \
   -v "$PWD/tests/rules.test.yml:/tests/rules.test.yml:ro" prometheus test rules /tests/rules.test.yml
 python3 -u tests/smoke.py
 docker compose down
-unset COMPOSE_PROJECT_NAME GRAFANA_PORT HEAL_MODE
+unset COMPOSE_PROJECT_NAME GRAFANA_PORT CONSOLE_PORT HEAL_MODE
 ```
 
 The test compares the Docker restart count before and after the drill. It also requires applied and resolved decisions, new key age, empty eligible archives, Grafana data sources and a Loki decision record.
